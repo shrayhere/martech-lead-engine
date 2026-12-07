@@ -23,7 +23,7 @@ This project was built in a previous Claude Code session on another PC. That cha
   5. Automation opportunity matrix: `docs/automation_opportunity_matrix.md`.
   Also: staged flow (Stages 1-4) no longer deletes/re-scores Smart Upload runs; assignment_log deleted before clean_leads
   (Postgres foreign key); header tabs wrap instead of widening the page; "Matched." merge reasons fixed.
-- 24 backend tests pass (Python 3.13 venv). Frontend build + lint pass (warnings only).
+- 46 backend tests pass (Python 3.13 venv). Frontend build + lint pass (warnings only).
 - Not yet done / untested: live HubSpot push (needs the user's private-app token; ASK FIRST), HubSpot workflows (built in the
   HubSpot UI, see docs), Claude engine against the real API (needs a key; costs money; ASK FIRST), Postgres on Render,
   deployment to Render/Vercel. `benchmark.py` misses its 10 s target for 10k rows (10.2-12.4 s here; fuzzy dedup dominates).

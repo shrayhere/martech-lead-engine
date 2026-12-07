@@ -2,6 +2,7 @@ import json
 import uuid
 import io
 import csv
+from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, BackgroundTasks, Response
 from sqlalchemy.orm import Session
@@ -12,6 +13,70 @@ from app.services.pipeline_service import execute_smart_pipeline, FILE_CACHE, RU
 from app.utils.security import sanitize_csv_cell
 
 router = APIRouter(prefix="/pipeline", tags=["Pipeline"])
+
+_DEMO_INDUSTRIES = ["SaaS", "Fintech", "Healthcare IT", "E-commerce", "Manufacturing"]
+
+
+def _prepare_demo_csv(file_bytes: bytes) -> bytes:
+    """
+    Shifts every Last Activity Date so the newest date becomes today (preserving gaps),
+    and ensures an Industry column cycling through _DEMO_INDUSTRIES.
+    """
+    text = file_bytes.decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        return file_bytes
+
+    fieldnames = list(reader.fieldnames)
+    rows = list(reader)
+
+    # Locate Last Activity Date column
+    date_col = None
+    for candidate in ("Last Activity Date", "last_activity_date", "activity_date"):
+        for col in fieldnames:
+            if col.strip().lower() == candidate.lower():
+                date_col = col
+                break
+        if date_col:
+            break
+
+    # Parse dates and compute shift so newest == today
+    if date_col and rows:
+        parsed_dates = []
+        for row in rows:
+            raw_val = (row.get(date_col) or "").strip()
+            parsed = None
+            if raw_val:
+                for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d-%m-%Y"):
+                    try:
+                        parsed = datetime.strptime(raw_val[:10], fmt).date()
+                        break
+                    except ValueError:
+                        continue
+            parsed_dates.append(parsed)
+
+        valid_dates = [d for d in parsed_dates if d is not None]
+        if valid_dates:
+            newest = max(valid_dates)
+            delta = datetime.now().date() - newest
+            for row, d in zip(rows, parsed_dates):
+                if d is not None:
+                    row[date_col] = (d + delta).strftime("%Y-%m-%d")
+
+    # Add Industry column cycling through target industries
+    ind_col = next((c for c in fieldnames if c.strip().lower() == "industry"), None)
+    if ind_col is None:
+        ind_col = "Industry"
+        fieldnames.append(ind_col)
+    for idx, row in enumerate(rows):
+        row[ind_col] = _DEMO_INDUSTRIES[idx % len(_DEMO_INDUSTRIES)]
+
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    return out.getvalue().encode("utf-8")
+
 
 @router.post("/demo")
 def run_demo_pipeline(
@@ -50,6 +115,7 @@ def run_demo_pipeline(
         file_bytes = buf.getvalue().encode("utf-8")
         filename = "synthetic_sample_500.csv"
 
+    file_bytes = _prepare_demo_csv(file_bytes)
     demo_run_id = f"demo-{uuid.uuid4().hex[:8]}"
     result = execute_smart_pipeline(
         file_bytes=file_bytes,

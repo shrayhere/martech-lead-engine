@@ -170,7 +170,7 @@ export default function LoginModal({ isOpen, onLoginSuccess }) {
                   Protected workspace · sessions expire after 7 days
                 </p>
                 <p className="text-[11px] text-[#c9d6d3]/70">
-                  Default access password: <code className="px-1.5 py-0.5 rounded bg-black/40 text-[#e6ecc9] font-mono font-medium">martech2026</code>
+                  Demo password: <code className="px-1.5 py-0.5 rounded bg-black/40 text-[#e6ecc9] font-mono font-medium">martech2026</code>
                 </p>
               </div>
             </div>
