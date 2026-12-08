@@ -86,6 +86,36 @@ def test_compute_quality_flags_invalid_email_and_placeholder():
     assert q["metrics"]["phone_e164"] == 100.0 and q["metrics"]["has_owner"] is None
 
 
+def test_clean_and_merge_never_lowers_quality_score():
+    """US 2-letter states like IL/GA/MA must not be misclassified as Indian states, and after >= before."""
+    from app.utils.geo_utils import normalize_state_intl
+    assert normalize_state_intl("IL") == ("IL", "USA")
+    assert normalize_state_intl("GA") == ("GA", "USA")
+    assert normalize_state_intl("MA") == ("MA", "USA")
+
+    rows = [
+        {"First Name": "Alice", "Last Name": "Ng", "Email": "alice@saas.io", "Company": "CloudCo",
+         "Job Title": "CTO", "Phone": "+1 555 924 7804", "State": "IL", "Industry": "SaaS",
+         "Engagement Score": 85, "Last Activity Date": "2026-10-10", "Company Size": 500},
+        {"First Name": "Bob", "Last Name": "Lee", "Email": "bob@fin.io", "Company": "FinCo",
+         "Job Title": "VP Sales", "Phone": "+1 415 555 0199", "State": "CA", "Industry": "Fintech",
+         "Engagement Score": 70, "Last Activity Date": "2026-10-12", "Company Size": 200},
+        {"First Name": "Bob", "Last Name": "Lee", "Email": "bob@fin.io", "Company": "FinCo",
+         "Job Title": "VP Sales", "Phone": "", "State": "CA", "Industry": "Fintech",
+         "Engagement Score": 70, "Last Activity Date": "2026-10-12", "Company Size": 200},
+    ]
+    buf = io.StringIO()
+    pd.DataFrame(rows).to_csv(buf, index=False)
+    res = client.post("/api/pipeline/run", files={"file": ("dq.csv", buf.getvalue().encode(), "text/csv")})
+    assert res.status_code == 200, res.text
+    run_id = res.json()["run_id"]
+    q = client.get(f"/api/quality/report?run_id={run_id}").json()
+    assert q["before"]["score"] is not None and q["after"]["score"] is not None
+    assert q["after"]["metrics"]["state_standard"] >= q["before"]["metrics"]["state_standard"]
+    assert q["after"]["score"] >= q["before"]["score"]
+    assert q["score_improvement"] >= 0
+
+
 # ------------------------------------------------------------------ human review queue
 def test_borderline_pair_goes_to_review_not_auto_merge():
     report = upload_and_clean(BORDERLINE + OTHERS)

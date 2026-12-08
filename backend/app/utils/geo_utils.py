@@ -203,6 +203,10 @@ def normalize_phone_intl(phone_raw: Optional[str], default_country: str = "IN") 
 
         if phonenumbers.is_valid_number(parsed):
             return phonenumbers.format_number(parsed, PhoneNumberFormat.E164)
+        # Preserve already-valid-syntax E.164 inputs (e.g. +1555...) that aren't dummy numbers
+        compact = re.sub(r"[\s().-]", "", clean)
+        if clean.startswith("+") and re.match(r"^\+[1-9]\d{7,14}$", compact) and len(set(digits)) > 1:
+            return compact
     except Exception:
         pass
 
@@ -230,7 +234,7 @@ def validate_email_intl(email_raw: Optional[str]) -> Optional[str]:
         return None
 
     ascii_email = f"{user}@{ascii_domain}"
-    if not re.match(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$", ascii_email):
+    if not re.match(r"^[a-zA-Z0-9._%+'-]+@[a-zA-Z0-9.-]+\.[a-zA-Z0-9-.]+$", ascii_email):
         return None
 
     if "." not in ascii_domain:
@@ -257,18 +261,20 @@ def normalize_state_intl(state_raw: Optional[str], country_hint: Optional[str] =
     raw = str(state_raw).strip()
     clean_upper = raw.upper().replace(".", "").strip()
 
-    # 1. Check Indian States first (avoid 'Uttar Pradesh' -> 'UT' or 'Gujarat' -> 'GU')
+    # 1. Exact Indian state names first
     if clean_upper in INDIAN_STATES:
         return INDIAN_STATES[clean_upper], "India"
 
-    for ind_k, ind_name in INDIAN_STATES.items():
-        if ind_k in clean_upper or clean_upper in ind_k:
-            return ind_name, "India"
-
-    # 2. Check US States only if country hint is US or not explicitly foreign
+    # 2. Check US States if country hint is US or unset (prevents 2-letter US codes like 'IL' matching inside 'TAMIL NADU')
     if country_hint in (None, "USA", "United States", "US"):
         if clean_upper in US_STATES_MAP:
             return US_STATES_MAP[clean_upper], "USA"
+
+    # 3. Substring match for longer Indian state inputs (e.g. 'TAMILNADU', 'WEST BENGAL STATE')
+    if len(clean_upper) >= 4:
+        for ind_k, ind_name in INDIAN_STATES.items():
+            if ind_k in clean_upper or clean_upper in ind_k:
+                return ind_name, "India"
 
     # 3. Known German / European states (e.g. Bayern)
     if clean_upper in {"BAYERN", "BAVARIA", "BERLIN", "HESSE", "HESSEN", "SAXONY"}:

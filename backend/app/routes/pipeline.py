@@ -2,7 +2,7 @@ import json
 import uuid
 import io
 import csv
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import APIRouter, UploadFile, File, Form, Depends, HTTPException, BackgroundTasks, Response
 from sqlalchemy.orm import Session
@@ -14,13 +14,17 @@ from app.utils.security import sanitize_csv_cell
 
 router = APIRouter(prefix="/pipeline", tags=["Pipeline"])
 
-_DEMO_INDUSTRIES = ["SaaS", "Fintech", "Healthcare IT", "E-commerce", "Manufacturing"]
+_DEMO_INDUSTRIES = [
+    "SaaS", "Fintech", "Healthcare IT", "E-commerce", "Manufacturing",
+    "Retail", "Education", "Non-profit", "Hospitality", "Government",
+]
 
 
 def _prepare_demo_csv(file_bytes: bytes) -> bytes:
     """
-    Shifts every Last Activity Date so the newest date becomes today (preserving gaps),
-    and ensures an Industry column cycling through _DEMO_INDUSTRIES.
+    Spreads Last Activity Date across the last 0-180 days (preserving relative order,
+    with the newest date equal to today), and ensures an Industry column cycling
+    through target and non-target industries.
     """
     text = file_bytes.decode("utf-8-sig", errors="replace")
     reader = csv.DictReader(io.StringIO(text))
@@ -40,7 +44,7 @@ def _prepare_demo_csv(file_bytes: bytes) -> bytes:
         if date_col:
             break
 
-    # Parse dates and compute shift so newest == today
+    # Parse dates and spread across 0-180 days keeping relative order; newest = today
     if date_col and rows:
         parsed_dates = []
         for row in rows:
@@ -57,11 +61,18 @@ def _prepare_demo_csv(file_bytes: bytes) -> bytes:
 
         valid_dates = [d for d in parsed_dates if d is not None]
         if valid_dates:
+            today = datetime.now().date()
             newest = max(valid_dates)
-            delta = datetime.now().date() - newest
-            for row, d in zip(rows, parsed_dates):
+            oldest = min(valid_dates)
+            span = (newest - oldest).days
+            total_rows = max(1, len(rows) - 1)
+            for idx, (row, d) in enumerate(zip(rows, parsed_dates)):
                 if d is not None:
-                    row[date_col] = (d + delta).strftime("%Y-%m-%d")
+                    if span > 0:
+                        days_ago = round((((newest - d).days / span) ** 2.2) * 180)
+                    else:
+                        days_ago = round((idx / total_rows) * 180) if len(rows) > 1 else 0
+                    row[date_col] = (today - timedelta(days=days_ago)).strftime("%Y-%m-%d")
 
     # Add Industry column cycling through target industries
     ind_col = next((c for c in fieldnames if c.strip().lower() == "industry"), None)
